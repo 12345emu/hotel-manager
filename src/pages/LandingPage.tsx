@@ -9,7 +9,7 @@ export default function LandingPage() {
       <nav className="landing-nav">
         <div className="nav-container">
           <div className="logo">
-            <Hotel className="logo-icon" />
+            <img src="/HM-logo.png" alt="Hotel Manager" className="logo-icon" />
             <span>HotelManager Pro</span>
           </div>
           <div className="nav-links">
@@ -212,7 +212,7 @@ export default function LandingPage() {
           <div className="footer-content">
             <div className="footer-section">
               <div className="footer-logo">
-                <Hotel />
+                <img src="/HM-logo.png" alt="Hotel Manager" className="logo-icon" />
                 <span>HotelManager Pro</span>
               </div>
               <p>Leading hotel management platform trusted by thousands of properties worldwide.</p>

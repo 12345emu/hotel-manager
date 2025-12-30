@@ -196,8 +196,12 @@ class ApiService {
   }
 
   // Dashboard
-  async getDashboardStats(period: 'week' | 'month' | 'year' = 'week') {
-    return this.request(`/dashboard/stats.php?period=${period}`);
+  async getDashboardStats(period: 'today' | 'week' | 'month' | 'year' | 'custom' = 'week', startDate?: string, endDate?: string) {
+    let url = `/dashboard/stats.php?period=${period}`;
+    if (period === 'custom' && startDate && endDate) {
+      url += `&start_date=${startDate}&end_date=${endDate}`;
+    }
+    return this.request(url);
   }
 
   // Subscription

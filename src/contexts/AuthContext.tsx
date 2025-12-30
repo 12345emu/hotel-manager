@@ -114,6 +114,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           subscription_start_date: response.data.hotel.subscription_start_date,
           subscription_end_date: response.data.hotel.subscription_end_date,
           subscription_status: response.data.hotel.subscription_status,
+          role: response.data.hotel.role,
         };
 
         const newState: AuthState = {
@@ -165,6 +166,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           subscription_start_date: h.subscription_start_date,
           subscription_end_date: h.subscription_end_date,
           subscription_status: h.subscription_status,
+          role: h.role || 'owner',
         }));
 
         const defaultHotel: Hotel = {
@@ -175,6 +177,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           subscription_start_date: response.data.hotel.subscription_start_date,
           subscription_end_date: response.data.hotel.subscription_end_date,
           subscription_status: response.data.hotel.subscription_status,
+          role: 'owner',
         };
 
         const newState: AuthState = {
@@ -207,6 +210,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           subscription_start_date: response.data.hotel.subscription_start_date,
           subscription_end_date: response.data.hotel.subscription_end_date,
           subscription_status: response.data.hotel.subscription_status,
+          role: response.data.hotel.role,
         };
 
         const newState: AuthState = {

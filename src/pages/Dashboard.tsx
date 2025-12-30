@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { 
   Calendar, Hotel, Clock, 
-  ArrowUpRight, Search, Bell, Grid3x3, MoreVertical,
+  ArrowUpRight, Search, Bell, Grid3x3,
   Home, CreditCard, FileText, X, Users, BookOpen, DollarSign,
-  Bed, CheckCircle, ArrowDownRight, Eye, Edit, LogIn, LogOut, Trash2
+  Bed, CheckCircle, ArrowDownRight, LogIn, LogOut, Trash2, Plus
 } from 'lucide-react';
 import { api } from '../services/api';
 import ThemeToggle from '../components/ThemeToggle';
@@ -34,7 +34,17 @@ export default function Dashboard() {
   const [reservationTab, setReservationTab] = useState<'arrivals' | 'departures' | 'stayovers' | 'inhouse' | 'pending'>('arrivals');
   const [activityFilter, setActivityFilter] = useState<'today' | 'tomorrow'>('today');
   const [activityTab, setActivityTab] = useState<'sales' | 'cancellations'>('sales');
-  const [statsPeriod, setStatsPeriod] = useState<'week' | 'month' | 'year'>('week');
+  const [statsPeriod, setStatsPeriod] = useState<'today' | 'week' | 'month' | 'year' | 'custom'>('week');
+  const [customDateRange, setCustomDateRange] = useState<{ start: string; end: string }>({
+    start: new Date().toISOString().split('T')[0],
+    end: new Date().toISOString().split('T')[0],
+  });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const notificationRef = useRef<HTMLDivElement>(null);
   interface GuestSummaryDay {
     day: string;
     date: string;
@@ -87,6 +97,15 @@ export default function Dashboard() {
   const [rooms, setRooms] = useState<any[]>([]);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{ message: string; onConfirm: () => void } | null>(null);
+  const [showRoomModal, setShowRoomModal] = useState(false);
+  const [roomFormData, setRoomFormData] = useState({
+    room_number: '',
+    room_type: '',
+    price_per_night: '',
+    status: 'available' as 'available' | 'occupied' | 'maintenance' | 'cleaning',
+    amenities: '',
+    description: '',
+  });
   const [reservationFormData, setReservationFormData] = useState({
     room_id: '',
     guest_name: '',
@@ -102,11 +121,28 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (activeTab === 'overview') {
-      loadDashboardStats();
+      loadDashboardStats(statsPeriod);
       loadReservations();
       loadActivities();
     }
   }, [activeTab, reservationFilter, reservationTab, activityFilter, activityTab, statsPeriod]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Close notifications dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (notificationRef.current && !notificationRef.current.contains(event.target as Node)) {
+        setShowNotifications(false);
+      }
+    };
+
+    if (showNotifications) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showNotifications]);
 
   useEffect(() => {
     if (showReservationModal) {
@@ -114,9 +150,9 @@ export default function Dashboard() {
     }
   }, [showReservationModal]);
 
-  const loadDashboardStats = async () => {
+  const loadDashboardStats = async (period: 'today' | 'week' | 'month' | 'year' | 'custom' = statsPeriod, startDate?: string, endDate?: string) => {
     try {
-      const response = await api.getDashboardStats(statsPeriod);
+      const response = await api.getDashboardStats(period, startDate, endDate);
       if (response.success && response.data) {
         const data = response.data as DashboardStats;
         console.log('Dashboard stats received:', data); // Debug log
@@ -262,6 +298,47 @@ export default function Dashboard() {
     }
   };
 
+  const handleCreateRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (!roomFormData.room_number || !roomFormData.room_type || !roomFormData.price_per_night) {
+      error('Please fill in all required fields');
+      return;
+    }
+
+    try {
+      const response = await api.createRoom({
+        room_number: roomFormData.room_number,
+        room_type: roomFormData.room_type,
+        price_per_night: parseFloat(roomFormData.price_per_night),
+        status: roomFormData.status,
+        amenities: roomFormData.amenities || undefined,
+        description: roomFormData.description || undefined,
+      });
+
+      if (response.success) {
+        success('Room created successfully');
+        setShowRoomModal(false);
+        setRoomFormData({
+          room_number: '',
+          room_type: '',
+          price_per_night: '',
+          status: 'available',
+          amenities: '',
+          description: '',
+        });
+        // Reload dashboard stats to update room counts
+        loadDashboardStats(statsPeriod);
+        // Reload rooms for reservation modal
+        loadRooms();
+      } else {
+        error('Failed to create room');
+      }
+    } catch (err: any) {
+      error(err.message || 'Failed to create room');
+    }
+  };
+
   const handleCreateReservation = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -398,11 +475,19 @@ export default function Dashboard() {
       {/* Left Sidebar */}
       <aside className="dashboard-sidebar">
         <div className="sidebar-logo">
-          <Hotel className="logo-icon" />
+          <img src="/HM-logo.png" alt="Hotel Manager" className="logo-icon" />
           <span>HOTEL MANAGER</span>
         </div>
         <nav className="sidebar-nav">
-          {menuItems.map((item) => {
+          {menuItems
+            .filter((item) => {
+              // Hide Staff Management if user is not owner or manager
+              if (item.id === 'users') {
+                return hotel?.role === 'owner' || hotel?.role === 'manager';
+              }
+              return true;
+            })
+            .map((item) => {
             const Icon = item.icon;
             return (
               <button
@@ -435,7 +520,7 @@ export default function Dashboard() {
         {/* Top Header */}
         <header className="main-header">
           <div className="header-left">
-            <HotelSelector />
+            {hotel?.role === 'owner' && <HotelSelector />}
             <div className="date-display">
               {new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
             </div>
@@ -446,24 +531,81 @@ export default function Dashboard() {
           <div className="header-right">
             <div className="search-container">
               <Search size={18} />
-              <input type="text" placeholder="Search..." />
+              <input 
+                type="text" 
+                placeholder="Search..." 
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
             </div>
-            <select className="sort-select" aria-label="Sort by" title="Sort by">
-              <option>Sort by</option>
-              <option>Date</option>
-              <option>Name</option>
-              <option>Status</option>
-            </select>
-            <button className="icon-btn" aria-label="Grid view" title="Grid view" type="button">
+            <CustomSelect
+              value={sortBy}
+              onChange={(value) => setSortBy(value)}
+              options={[
+                { value: '', label: 'Sort by' },
+                { value: 'date', label: 'Date' },
+                { value: 'name', label: 'Name' },
+                { value: 'status', label: 'Status' },
+              ]}
+              placeholder="Sort by"
+            />
+            <button 
+              className={`icon-btn ${viewMode === 'grid' ? 'active' : ''}`}
+              aria-label="Grid view" 
+              title="Grid view" 
+              type="button"
+              onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
+            >
               <Grid3x3 size={20} />
             </button>
-            <button className="icon-btn" aria-label="Clock" title="Clock" type="button">
+            <button 
+              className="icon-btn" 
+              aria-label="Current time" 
+              title={new Date().toLocaleTimeString()} 
+              type="button"
+            >
               <Clock size={20} />
             </button>
-            <button className="icon-btn notification-btn" aria-label="Notifications" title="Notifications" type="button">
-              <Bell size={20} />
-              <span className="notification-dot"></span>
-            </button>
+            <div className="notification-wrapper" ref={notificationRef}>
+              <button 
+                className="icon-btn notification-btn" 
+                aria-label="Notifications" 
+                title="Notifications" 
+                type="button"
+                onClick={() => setShowNotifications(!showNotifications)}
+              >
+                <Bell size={20} />
+                {notifications.length > 0 && <span className="notification-dot"></span>}
+              </button>
+              {showNotifications && (
+                <div className="notifications-dropdown">
+                  <div className="notifications-header">
+                    <h4>Notifications</h4>
+                    <button 
+                      className="clear-notifications"
+                      onClick={() => setNotifications([])}
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                  <div className="notifications-list">
+                    {notifications.length === 0 ? (
+                      <div className="no-notifications">No new notifications</div>
+                    ) : (
+                      notifications.map((notif, idx) => (
+                        <div key={idx} className="notification-item">
+                          <div className="notification-content">
+                            <div className="notification-title">{notif.title}</div>
+                            <div className="notification-message">{notif.message}</div>
+                            <div className="notification-time">{notif.time}</div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
             <ThemeToggle />
           </div>
         </header>
@@ -471,20 +613,92 @@ export default function Dashboard() {
         {/* Overview Content */}
         {activeTab === 'overview' && (
           <>
-            {/* Period Selector */}
+            {/* Period Selector and Quick Actions */}
             <div className="period-selector-container">
-              <div className="period-selector">
-                <label>View Stats:</label>
-                <CustomSelect
-                  value={statsPeriod}
-                  onChange={(value) => setStatsPeriod(value as 'week' | 'month' | 'year')}
-                  options={[
-                    { value: 'week', label: 'This Week' },
-                    { value: 'month', label: 'This Month' },
-                    { value: 'year', label: 'This Year' },
-                  ]}
-                  placeholder="Select Period"
-                />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                <div className="period-selector">
+                  <label>View Stats:</label>
+                  <CustomSelect
+                    value={statsPeriod}
+                    onChange={(value) => {
+                      const newPeriod = value as 'today' | 'week' | 'month' | 'year' | 'custom';
+                      setStatsPeriod(newPeriod);
+                      if (newPeriod === 'custom') {
+                        // Load stats with current date range when switching to custom
+                        loadDashboardStats('custom', customDateRange.start, customDateRange.end);
+                      } else {
+                        loadDashboardStats(newPeriod);
+                      }
+                    }}
+                    options={[
+                      { value: 'today', label: 'Today' },
+                      { value: 'week', label: 'This Week' },
+                      { value: 'month', label: 'This Month' },
+                      { value: 'year', label: 'This Year' },
+                      { value: 'custom', label: 'Custom Range' },
+                    ]}
+                    placeholder="Select Period"
+                  />
+                  {statsPeriod === 'custom' && (
+                    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginLeft: '1rem' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                        <label htmlFor="start-date" style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--text-secondary)' }}>Start Date</label>
+                        <input
+                          id="start-date"
+                          type="date"
+                          value={customDateRange.start}
+                          onChange={(e) => {
+                            const newStart = e.target.value;
+                            setCustomDateRange({ ...customDateRange, start: newStart });
+                            if (newStart && customDateRange.end) {
+                              loadDashboardStats('custom', newStart, customDateRange.end);
+                            }
+                          }}
+                          style={{
+                            padding: '0.5rem',
+                            border: '1px solid var(--border-primary)',
+                            borderRadius: '8px',
+                            fontSize: '0.875rem',
+                            background: 'var(--bg-card)',
+                            color: 'var(--text-primary)',
+                          }}
+                        />
+                      </div>
+                      <span style={{ marginTop: '1.5rem', color: 'var(--text-tertiary)' }}>to</span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                        <label htmlFor="end-date" style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--text-secondary)' }}>End Date</label>
+                        <input
+                          id="end-date"
+                          type="date"
+                          value={customDateRange.end}
+                          onChange={(e) => {
+                            const newEnd = e.target.value;
+                            setCustomDateRange({ ...customDateRange, end: newEnd });
+                            if (customDateRange.start && newEnd) {
+                              loadDashboardStats('custom', customDateRange.start, newEnd);
+                            }
+                          }}
+                          style={{
+                            padding: '0.5rem',
+                            border: '1px solid var(--border-primary)',
+                            borderRadius: '8px',
+                            fontSize: '0.875rem',
+                            background: 'var(--bg-card)',
+                            color: 'var(--text-primary)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <button 
+                  className="btn-primary"
+                  onClick={() => setShowRoomModal(true)}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.5rem' }}
+                >
+                  <Plus size={18} />
+                  Add Room
+                </button>
               </div>
             </div>
 
@@ -545,7 +759,13 @@ export default function Dashboard() {
                   </div>
                   <div className="kpi-value">${formatRevenue(stats.revenue)}</div>
                   <div className="kpi-footer">
-                    <span className="kpi-subtitle">This Month</span>
+                    <span className="kpi-subtitle">
+                      {statsPeriod === 'today' ? 'Today' : 
+                       statsPeriod === 'week' ? 'This Week' : 
+                       statsPeriod === 'month' ? 'This Month' : 
+                       statsPeriod === 'year' ? 'This Year' : 
+                       'Custom Range'}
+                    </span>
                     <span className={`kpi-change ${stats.revenueChange >= 0 ? 'positive' : 'negative'}`}>
                       {stats.revenueChange >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
                       {Math.abs(stats.revenueChange)}%
@@ -589,7 +809,7 @@ export default function Dashboard() {
                         const maxHeight = 180; // Maximum height (90% of 200px container)
                         const minGuestHeight = 30; // Minimum height when guests > 0 (in pixels)
                         
-                        return stats.guestSummary.map((dayData, index) => {
+                        return stats.guestSummary.map((dayData) => {
                           // Calculate height in pixels for better visual distinction
                           let heightPx: number;
                           
@@ -658,7 +878,7 @@ export default function Dashboard() {
                         const maxHeight = 180; // Maximum height (90% of 200px container)
                         const minRevenueHeight = 30; // Minimum height when revenue > 0 (in pixels)
                         
-                        return stats.revenueSummary.map((dayData, index) => {
+                        return stats.revenueSummary.map((dayData) => {
                           // Calculate height in pixels for better visual distinction
                           let heightPx: number;
                           
@@ -960,6 +1180,17 @@ export default function Dashboard() {
         {/* Other Views */}
         {activeTab === 'rooms' && (
           <div className="content-wrapper" style={{ padding: '2rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+              <h2 style={{ margin: 0 }}>Rooms Management</h2>
+              <button 
+                className="btn-primary"
+                onClick={() => setShowRoomModal(true)}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+              >
+                <Plus size={18} />
+                Add Room
+              </button>
+            </div>
             <RoomsManagement />
           </div>
         )}
@@ -1157,6 +1388,104 @@ export default function Dashboard() {
                 </button>
                 <button type="submit" className="btn-primary">
                   Create Reservation
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Room Modal */}
+      {showRoomModal && (
+        <div className="modal-overlay" onClick={() => setShowRoomModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Add New Room</h3>
+              <button 
+                className="modal-close" 
+                onClick={() => setShowRoomModal(false)}
+                aria-label="Close modal"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleCreateRoom} className="reservation-form">
+              <div className="form-group">
+                <label>Room Number *</label>
+                <input
+                  type="text"
+                  value={roomFormData.room_number}
+                  onChange={(e) => setRoomFormData({ ...roomFormData, room_number: e.target.value })}
+                  required
+                  placeholder="e.g., 101"
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Room Type *</label>
+                <input
+                  type="text"
+                  value={roomFormData.room_type}
+                  onChange={(e) => setRoomFormData({ ...roomFormData, room_type: e.target.value })}
+                  required
+                  placeholder="e.g., Standard, Deluxe, Suite"
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Price Per Night *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={roomFormData.price_per_night}
+                  onChange={(e) => setRoomFormData({ ...roomFormData, price_per_night: e.target.value })}
+                  required
+                  placeholder="0.00"
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Status *</label>
+                <CustomSelect
+                  value={roomFormData.status}
+                  onChange={(value) => setRoomFormData({ ...roomFormData, status: value as any })}
+                  options={[
+                    { value: 'available', label: 'Available' },
+                    { value: 'occupied', label: 'Occupied' },
+                    { value: 'maintenance', label: 'Maintenance' },
+                    { value: 'cleaning', label: 'Cleaning' },
+                  ]}
+                  placeholder="Select Status"
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Amenities</label>
+                <input
+                  type="text"
+                  value={roomFormData.amenities}
+                  onChange={(e) => setRoomFormData({ ...roomFormData, amenities: e.target.value })}
+                  placeholder="e.g., WiFi, TV, AC, Mini Bar"
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Description</label>
+                <textarea
+                  value={roomFormData.description}
+                  onChange={(e) => setRoomFormData({ ...roomFormData, description: e.target.value })}
+                  placeholder="Room description..."
+                  rows={3}
+                />
+              </div>
+
+              <div className="modal-actions">
+                <button type="button" className="btn-secondary" onClick={() => setShowRoomModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary">
+                  Create Room
                 </button>
               </div>
             </form>

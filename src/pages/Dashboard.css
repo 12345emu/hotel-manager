@@ -29,11 +29,14 @@
   font-weight: 700;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(0, 0, 0, 0.1);
+  min-height: auto;
 }
 
 .sidebar-logo .logo-icon {
-  width: 32px;
-  height: 32px;
+  width: auto;
+  height: 50px;
+  flex-shrink: 0;
+  object-fit: contain;
 }
 
 .sidebar-nav {
@@ -148,15 +151,14 @@
   color: #9ca3af;
 }
 
-.sort-select {
+.sort-select,
+.header-right .custom-select {
+  min-width: 120px;
+}
+
+.header-right .custom-select-button {
   padding: 0.625rem 1rem;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: white;
   font-size: 0.875rem;
-  color: #111827;
-  cursor: pointer;
-  outline: none;
 }
 
 .icon-btn {
@@ -171,11 +173,23 @@
   cursor: pointer;
   transition: all 0.2s ease;
   color: #6b7280;
+  position: relative;
 }
 
 .icon-btn:hover {
   background: #f9fafb;
   color: #111827;
+  border-color: #d1d5db;
+}
+
+.icon-btn.active {
+  background: #6366f1;
+  color: white;
+  border-color: #6366f1;
+}
+
+.notification-wrapper {
+  position: relative;
 }
 
 .notification-btn {
@@ -191,6 +205,116 @@
   background: #ef4444;
   border-radius: 50%;
   border: 2px solid white;
+}
+
+/* Notifications Dropdown */
+.notifications-dropdown {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  width: 320px;
+  max-height: 400px;
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  overflow: hidden;
+  animation: slideDown 0.2s ease;
+}
+
+.notifications-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f9fafb;
+}
+
+.notifications-header h4 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #111827;
+}
+
+.clear-notifications {
+  background: none;
+  border: none;
+  color: #6366f1;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.clear-notifications:hover {
+  background: #e0e7ff;
+}
+
+.notifications-list {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.notification-item {
+  padding: 1rem;
+  border-bottom: 1px solid #f3f4f6;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.notification-item:hover {
+  background: #f9fafb;
+}
+
+.notification-item:last-child {
+  border-bottom: none;
+}
+
+.notification-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.notification-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #111827;
+}
+
+.notification-message {
+  font-size: 0.75rem;
+  color: #6b7280;
+  line-height: 1.4;
+}
+
+.notification-time {
+  font-size: 0.625rem;
+  color: #9ca3af;
+  margin-top: 0.25rem;
+}
+
+.no-notifications {
+  padding: 2rem;
+  text-align: center;
+  color: #9ca3af;
+  font-size: 0.875rem;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Period Selector */
@@ -886,6 +1010,51 @@
   background: #1f2937;
   border-color: #374151;
   color: #f9fafb;
+}
+
+[data-theme="dark"] .icon-btn:hover {
+  background: #374151;
+  border-color: #4b5563;
+}
+
+[data-theme="dark"] .icon-btn.active {
+  background: #6366f1;
+  border-color: #6366f1;
+  color: white;
+}
+
+[data-theme="dark"] .notifications-dropdown {
+  background: #1f2937;
+  border-color: #374151;
+}
+
+[data-theme="dark"] .notifications-header {
+  background: #111827;
+  border-color: #374151;
+}
+
+[data-theme="dark"] .notifications-header h4 {
+  color: #f9fafb;
+}
+
+[data-theme="dark"] .notification-item {
+  border-color: #374151;
+}
+
+[data-theme="dark"] .notification-item:hover {
+  background: #374151;
+}
+
+[data-theme="dark"] .notification-title {
+  color: #f9fafb;
+}
+
+[data-theme="dark"] .notification-message {
+  color: #d1d5db;
+}
+
+[data-theme="dark"] .no-notifications {
+  color: #6b7280;
 }
 
 [data-theme="dark"] .tab-btn {

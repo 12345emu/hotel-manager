@@ -14,10 +14,34 @@ if (!$hotelId || $hotelId <= 0) {
     sendError('Invalid hotel ID', 400);
 }
 
-// Get period parameter (week, month, or year) - default to week
+// Get period parameter (today, week, month, year, or custom) - default to week
 $period = isset($_GET['period']) ? $_GET['period'] : 'week';
-if (!in_array($period, ['week', 'month', 'year'])) {
+if (!in_array($period, ['today', 'week', 'month', 'year', 'custom'])) {
     $period = 'week';
+}
+
+// Get custom date range if period is 'custom'
+$customStartDate = null;
+$customEndDate = null;
+if ($period === 'custom') {
+    $customStartDate = isset($_GET['start_date']) ? $_GET['start_date'] : null;
+    $customEndDate = isset($_GET['end_date']) ? $_GET['end_date'] : null;
+    
+    if (!$customStartDate || !$customEndDate) {
+        sendError('Start date and end date are required for custom range', 400);
+    }
+    
+    // Validate date format
+    $startDateObj = DateTime::createFromFormat('Y-m-d', $customStartDate);
+    $endDateObj = DateTime::createFromFormat('Y-m-d', $customEndDate);
+    
+    if (!$startDateObj || !$endDateObj) {
+        sendError('Invalid date format. Use YYYY-MM-DD', 400);
+    }
+    
+    if ($endDateObj < $startDateObj) {
+        sendError('End date must be after start date', 400);
+    }
 }
 
 try {
@@ -70,7 +94,38 @@ try {
     $previousStartDate = null;
     $previousEndDate = null;
     
-    if ($period === 'week') {
+    if ($period === 'today') {
+        // Today only
+        $startDate = clone $today;
+        $startDate->setTime(0, 0, 0);
+        
+        $endDate = clone $today;
+        $endDate->setTime(23, 59, 59);
+        
+        // Previous day (yesterday)
+        $previousStartDate = clone $startDate;
+        $previousStartDate->modify('-1 day');
+        
+        $previousEndDate = clone $previousStartDate;
+        $previousEndDate->setTime(23, 59, 59);
+    } elseif ($period === 'custom') {
+        // Use provided custom date range
+        $startDate = DateTime::createFromFormat('Y-m-d', $customStartDate);
+        $startDate->setTime(0, 0, 0);
+        
+        $endDate = DateTime::createFromFormat('Y-m-d', $customEndDate);
+        $endDate->setTime(23, 59, 59);
+        
+        // Calculate previous period (same duration before start date)
+        $duration = $startDate->diff($endDate)->days;
+        $previousEndDate = clone $startDate;
+        $previousEndDate->modify('-1 day');
+        $previousEndDate->setTime(23, 59, 59);
+        
+        $previousStartDate = clone $previousEndDate;
+        $previousStartDate->modify("-{$duration} days");
+        $previousStartDate->setTime(0, 0, 0);
+    } elseif ($period === 'week') {
         // Current week (Monday to Sunday)
         $dayOfWeek = (int)$today->format('N'); // 1 (Monday) to 7 (Sunday)
         $daysToMonday = $dayOfWeek - 1;
@@ -351,7 +406,140 @@ try {
     $guestSummary = [];
     $revenueSummary = [];
     
-    if ($period === 'week') {
+    if ($period === 'today') {
+        // Today: Show single data point
+        $dateStr = $today->format('Y-m-d');
+        $dayLabel = $today->format('D'); // Day name (Mon, Tue, etc.)
+        
+        // Get guest count for today
+        $guestQuery = "SELECT COALESCE(SUM(number_of_guests), 0) as guest_count
+                      FROM bookings 
+                      WHERE hotel_id = :hotel_id 
+                      AND check_in = :check_in_date
+                      AND status IN ('confirmed', 'checked_in', 'checked_out')";
+        $guestStmt = $db->prepare($guestQuery);
+        $guestStmt->bindParam(':hotel_id', $hotelId, PDO::PARAM_INT);
+        $guestStmt->bindValue(':check_in_date', $dateStr, PDO::PARAM_STR);
+        $guestStmt->execute();
+        $guestResult = $guestStmt->fetch(PDO::FETCH_ASSOC);
+        $guestCount = (int)($guestResult['guest_count'] ?? 0);
+        
+        // Get revenue for today
+        $dayRevenue = 0;
+        if ($hasPaymentsTable) {
+            try {
+                $revenueDayQuery = "SELECT COALESCE(SUM(amount), 0) as revenue
+                                  FROM payments
+                                  WHERE hotel_id = :hotel_id
+                                  AND status = 'completed'
+                                  AND DATE(processed_at) = :date_str";
+                $revenueDayStmt = $db->prepare($revenueDayQuery);
+                $revenueDayStmt->bindParam(':hotel_id', $hotelId, PDO::PARAM_INT);
+                $revenueDayStmt->bindValue(':date_str', $dateStr, PDO::PARAM_STR);
+                $revenueDayStmt->execute();
+                $revenueDayResult = $revenueDayStmt->fetch(PDO::FETCH_ASSOC);
+                $dayRevenue = (float)($revenueDayResult['revenue'] ?? 0);
+            } catch (Exception $e) {
+                // Fall through to bookings
+            }
+        }
+        
+        if ($dayRevenue == 0) {
+            $revenueDayQuery = "SELECT COALESCE(SUM(total_amount), 0) as revenue
+                              FROM bookings 
+                              WHERE hotel_id = :hotel_id
+                              AND payment_status = 'paid'
+                              AND DATE(created_at) = :date_str";
+            $revenueDayStmt = $db->prepare($revenueDayQuery);
+            $revenueDayStmt->bindParam(':hotel_id', $hotelId, PDO::PARAM_INT);
+            $revenueDayStmt->bindValue(':date_str', $dateStr, PDO::PARAM_STR);
+            $revenueDayStmt->execute();
+            $revenueDayResult = $revenueDayStmt->fetch(PDO::FETCH_ASSOC);
+            $dayRevenue = (float)($revenueDayResult['revenue'] ?? 0);
+        }
+        
+        $guestSummary[] = [
+            'day' => $dayLabel,
+            'date' => $dateStr,
+            'guests' => $guestCount
+        ];
+        
+        $revenueSummary[] = [
+            'day' => $dayLabel,
+            'date' => $dateStr,
+            'revenue' => $dayRevenue
+        ];
+    } elseif ($period === 'custom') {
+        // Custom: Show each day in the custom range
+        $graphStartDate = clone $startDate;
+        $graphEndDate = clone $endDate;
+        $interval = new DateInterval('P1D');
+        $dateRange = new DatePeriod($graphStartDate, $interval, $graphEndDate->modify('+1 day'));
+        
+        foreach ($dateRange as $currentDate) {
+            $dateStr = $currentDate->format('Y-m-d');
+            $dayLabel = $currentDate->format('M d'); // Month and day (e.g., "Jan 15")
+            
+            // Get guest count for this day
+            $guestQuery = "SELECT COALESCE(SUM(number_of_guests), 0) as guest_count
+                          FROM bookings 
+                          WHERE hotel_id = :hotel_id 
+                          AND check_in = :check_in_date
+                          AND status IN ('confirmed', 'checked_in', 'checked_out')";
+            $guestStmt = $db->prepare($guestQuery);
+            $guestStmt->bindParam(':hotel_id', $hotelId, PDO::PARAM_INT);
+            $guestStmt->bindValue(':check_in_date', $dateStr, PDO::PARAM_STR);
+            $guestStmt->execute();
+            $guestResult = $guestStmt->fetch(PDO::FETCH_ASSOC);
+            $guestCount = (int)($guestResult['guest_count'] ?? 0);
+            
+            // Get revenue for this day
+            $dayRevenue = 0;
+            if ($hasPaymentsTable) {
+                try {
+                    $revenueDayQuery = "SELECT COALESCE(SUM(amount), 0) as revenue
+                                      FROM payments
+                                      WHERE hotel_id = :hotel_id
+                                      AND status = 'completed'
+                                      AND DATE(processed_at) = :date_str";
+                    $revenueDayStmt = $db->prepare($revenueDayQuery);
+                    $revenueDayStmt->bindParam(':hotel_id', $hotelId, PDO::PARAM_INT);
+                    $revenueDayStmt->bindValue(':date_str', $dateStr, PDO::PARAM_STR);
+                    $revenueDayStmt->execute();
+                    $revenueDayResult = $revenueDayStmt->fetch(PDO::FETCH_ASSOC);
+                    $dayRevenue = (float)($revenueDayResult['revenue'] ?? 0);
+                } catch (Exception $e) {
+                    // Fall through to bookings
+                }
+            }
+            
+            if ($dayRevenue == 0) {
+                $revenueDayQuery = "SELECT COALESCE(SUM(total_amount), 0) as revenue
+                                  FROM bookings 
+                                  WHERE hotel_id = :hotel_id
+                                  AND payment_status = 'paid'
+                                  AND DATE(created_at) = :date_str";
+                $revenueDayStmt = $db->prepare($revenueDayQuery);
+                $revenueDayStmt->bindParam(':hotel_id', $hotelId, PDO::PARAM_INT);
+                $revenueDayStmt->bindValue(':date_str', $dateStr, PDO::PARAM_STR);
+                $revenueDayStmt->execute();
+                $revenueDayResult = $revenueDayStmt->fetch(PDO::FETCH_ASSOC);
+                $dayRevenue = (float)($revenueDayResult['revenue'] ?? 0);
+            }
+            
+            $guestSummary[] = [
+                'day' => $dayLabel,
+                'date' => $dateStr,
+                'guests' => $guestCount
+            ];
+            
+            $revenueSummary[] = [
+                'day' => $dayLabel,
+                'date' => $dateStr,
+                'revenue' => $dayRevenue
+            ];
+        }
+    } elseif ($period === 'week') {
         // Week: Show 7 days (Monday to Sunday)
         $dayLabels = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
         $graphStartDate = clone $startDate;

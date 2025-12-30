@@ -7,6 +7,7 @@
 .landing-nav {
   padding: 1.5rem 2rem;
   border-bottom: 1px solid var(--border-primary);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   position: sticky;
   top: 0;
@@ -32,9 +33,16 @@
 }
 
 .logo-icon {
-  width: 32px;
-  height: 32px;
-  color: var(--accent-primary);
+  width: auto;
+  height: 50px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.footer-logo .logo-icon {
+  width: auto;
+  height: 40px;
+  object-fit: contain;
 }
 
 .nav-links {
