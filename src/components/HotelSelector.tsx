@@ -123,6 +123,7 @@ export default function HotelSelector() {
               <select
                 value={formData.subscription}
                 onChange={(e) => setFormData({ ...formData, subscription: e.target.value })}
+                title="Select subscription plan"
               >
                 <option value="basic">Basic</option>
                 <option value="premium">Premium</option>

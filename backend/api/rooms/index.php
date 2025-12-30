@@ -33,7 +33,16 @@ try {
             $stmt = $db->prepare($query);
             $stmt->bindParam(':hotel_id', $hotelId);
             $stmt->execute();
-            $rooms = $stmt->fetchAll();
+            $rooms = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            
+            // Parse images JSON for each room
+            foreach ($rooms as &$room) {
+                if ($room['images']) {
+                    $room['images'] = json_decode($room['images'], true) ?: [];
+                } else {
+                    $room['images'] = [];
+                }
+            }
             
             sendSuccess($rooms);
             break;

@@ -204,6 +204,54 @@ class ApiService {
     return this.request(url);
   }
 
+  // Hotels
+  async getHotels() {
+    return this.request('/hotels/index.php');
+  }
+
+  async createHotel(data: {
+    name: string;
+    subscription: string;
+    email?: string;
+    address?: string;
+    phone?: string;
+    website?: string;
+  }) {
+    return this.request('/hotels/index.php', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateHotel(data: {
+    id: number;
+    name?: string;
+    email?: string;
+    address?: string;
+    phone?: string;
+    website?: string;
+    subscription?: string;
+    status?: string;
+  }) {
+    return this.request('/hotels/index.php', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteHotel(id: number) {
+    return this.request(`/hotels/index.php?id=${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async switchHotel(hotelId: string) {
+    return this.request('/hotels/switch.php', {
+      method: 'POST',
+      body: JSON.stringify({ hotel_id: hotelId }),
+    });
+  }
+
   // Subscription
   async getSubscriptionStatus() {
     return this.request<{
@@ -249,6 +297,72 @@ class ApiService {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  async uploadRoomImages(roomId: number, images: File[]) {
+    const formData = new FormData();
+    formData.append('room_id', roomId.toString());
+    
+    images.forEach((file) => {
+      formData.append('images[]', file);
+    });
+
+    const token = this.getToken();
+    const response = await fetch('/api/rooms/upload.php', {
+      method: 'POST',
+      headers: token ? {
+        'Authorization': `Bearer ${token}`
+      } : {},
+      body: formData,
+    });
+
+    const data = await response.json();
+    
+    if (!response.ok) {
+      throw new Error(data.message || 'Failed to upload images');
+    }
+    
+    return data;
+  }
+
+  // Profile
+  async getProfile() {
+    return this.request('/users/profile.php');
+  }
+
+  async updateProfile(data: {
+    first_name?: string;
+    last_name?: string;
+    phone?: string;
+    current_password?: string;
+    new_password?: string;
+  }) {
+    return this.request('/users/profile.php', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async uploadAvatar(file: File) {
+    const formData = new FormData();
+    formData.append('avatar', file);
+
+    const token = this.getToken();
+    const response = await fetch('/api/users/avatar_upload.php', {
+      method: 'POST',
+      headers: token ? {
+        'Authorization': `Bearer ${token}`
+      } : {},
+      body: formData,
+    });
+
+    const data = await response.json();
+    
+    if (!response.ok) {
+      throw new Error(data.message || 'Failed to upload avatar');
+    }
+    
+    return data;
   }
 
   // Bookings

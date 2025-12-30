@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Hotel, Mail, Lock, Building2, CreditCard, CheckCircle, ArrowRight, ArrowLeft, Shield, Check } from 'lucide-react';
+import { Hotel, Mail, Lock, Building2, CreditCard, CheckCircle, ArrowRight, ArrowLeft, Shield, Check, Plus, X } from 'lucide-react';
 import ThemeToggle from '../components/ThemeToggle';
 import './RegisterPage.css';
 
@@ -40,6 +40,9 @@ export default function RegisterPage() {
   });
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
   const [loading, setLoading] = useState(false);
+  const [selectedImages, setSelectedImages] = useState<File[]>([]);
+  const [imagePreviews, setImagePreviews] = useState<string[]>([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const { register } = useAuth();
   const navigate = useNavigate();
 
@@ -142,6 +145,21 @@ export default function RegisterPage() {
       console.log('Register response:', success);
       
       if (success) {
+        // Get the hotel ID from the auth context or localStorage
+        const authStr = localStorage.getItem('auth');
+        if (authStr) {
+          const auth = JSON.parse(authStr);
+          const hotelId = auth?.hotel?.id;
+          
+          if (hotelId && selectedImages.length > 0) {
+            // Upload images after successful registration
+            const uploadSuccess = await uploadImages(parseInt(hotelId));
+            if (!uploadSuccess) {
+              console.warn('Hotel created but images failed to upload');
+            }
+          }
+        }
+        
         navigate('/dashboard');
       } else {
         setErrors({ email: 'Registration failed. Please try again.' });
@@ -159,6 +177,89 @@ export default function RegisterPage() {
     setFormData(prev => ({ ...prev, [field]: value }));
     if (errors[field]) {
       setErrors(prev => ({ ...prev, [field]: undefined }));
+    }
+  };
+
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    
+    // Limit to 7 images total
+    const totalImages = selectedImages.length + files.length;
+    if (totalImages > 7) {
+      setErrors(prev => ({ ...prev, hotelName: 'Maximum 7 images allowed' }));
+      return;
+    }
+    
+    // Validate file types and sizes
+    const validFiles: File[] = [];
+    files.forEach(file => {
+      if (!file.type.startsWith('image/')) {
+        setErrors(prev => ({ ...prev, hotelName: `${file.name} is not a valid image file` }));
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setErrors(prev => ({ ...prev, hotelName: `${file.name} exceeds 5MB limit` }));
+        return;
+      }
+      validFiles.push(file);
+    });
+    
+    setSelectedImages([...selectedImages, ...validFiles]);
+    setErrors(prev => ({ ...prev, hotelName: undefined }));
+    
+    // Create previews
+    validFiles.forEach(file => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setImagePreviews(prev => [...prev, reader.result as string]);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const removeImage = (index: number) => {
+    setSelectedImages(prev => prev.filter((_, i) => i !== index));
+    setImagePreviews(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const uploadImages = async (hotelId: number): Promise<boolean> => {
+    if (selectedImages.length === 0) {
+      return true; // No images to upload
+    }
+
+    try {
+      setUploadingImages(true);
+      const formDataUpload = new FormData();
+      formDataUpload.append('hotel_id', hotelId.toString());
+      
+      selectedImages.forEach((file) => {
+        formDataUpload.append('images[]', file);
+      });
+
+      const authStr = localStorage.getItem('auth');
+      const token = authStr ? JSON.parse(authStr).token : null;
+
+      const response = await fetch('/api/hotels/upload.php', {
+        method: 'POST',
+        headers: token ? {
+          'Authorization': `Bearer ${token}`
+        } : {},
+        body: formDataUpload,
+      });
+
+      const data = await response.json();
+      
+      if (data.success) {
+        return true;
+      } else {
+        console.error('Failed to upload images:', data.message);
+        return false;
+      }
+    } catch (err: any) {
+      console.error('Failed to upload images:', err);
+      return false;
+    } finally {
+      setUploadingImages(false);
     }
   };
 
@@ -310,6 +411,46 @@ export default function RegisterPage() {
                       onChange={(e) => updateField('website', e.target.value)}
                       placeholder="www.example.com"
                     />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label>
+                    Hotel Images (up to 7 images, optional)
+                  </label>
+                  <div className="image-upload-container">
+                    <input
+                      type="file"
+                      id="hotel-images-register"
+                      accept="image/*"
+                      multiple
+                      onChange={handleImageSelect}
+                      style={{ display: 'none' }}
+                    />
+                    <label htmlFor="hotel-images-register" className="image-upload-button">
+                      <Plus size={20} />
+                      <span>Select Images</span>
+                    </label>
+                    <small style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', marginTop: '0.5rem', display: 'block' }}>
+                      {selectedImages.length}/7 images selected. Max 5MB per image.
+                    </small>
+                    
+                    {imagePreviews.length > 0 && (
+                      <div className="image-preview-grid">
+                        {imagePreviews.map((preview, index) => (
+                          <div key={index} className="image-preview-item">
+                            <img src={preview} alt={`Preview ${index + 1}`} />
+                            <button
+                              type="button"
+                              className="remove-image-btn"
+                              onClick={() => removeImage(index)}
+                            >
+                              <X size={16} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

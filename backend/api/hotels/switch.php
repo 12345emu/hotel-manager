@@ -24,7 +24,8 @@ try {
     
     // Verify user has access to this hotel
     $checkQuery = "SELECT h.id, h.name, h.email, h.subscription, h.status,
-                   h.subscription_start_date, h.subscription_end_date, h.subscription_status
+                   h.subscription_start_date, h.subscription_end_date, h.subscription_status,
+                   uh.role
                    FROM hotels h
                    JOIN user_hotels uh ON h.id = uh.hotel_id
                    WHERE uh.user_id = :user_id AND h.id = :hotel_id";
@@ -32,7 +33,7 @@ try {
     $checkStmt->bindParam(':user_id', $userId);
     $checkStmt->bindParam(':hotel_id', $hotelId);
     $checkStmt->execute();
-    $hotel = $checkStmt->fetch();
+    $hotel = $checkStmt->fetch(PDO::FETCH_ASSOC);
     
     if (!$hotel) {
         sendError('Hotel not found or access denied', 404);

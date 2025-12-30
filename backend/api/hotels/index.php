@@ -16,7 +16,7 @@ try {
             // Get all hotels for current user
             $query = "SELECT h.id, h.name, h.email, h.address, h.phone, h.website, 
                      h.subscription, h.subscription_start_date, h.subscription_end_date, 
-                     h.subscription_status, h.status, h.created_at,
+                     h.subscription_status, h.status, h.created_at, h.images,
                      uh.role
                      FROM hotels h
                      JOIN user_hotels uh ON h.id = uh.hotel_id
@@ -26,6 +26,16 @@ try {
             $stmt->bindParam(':user_id', $userId);
             $stmt->execute();
             $hotels = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            
+            // Parse images JSON for each hotel
+            foreach ($hotels as &$hotel) {
+                if (isset($hotel['images']) && $hotel['images']) {
+                    $hotel['images'] = json_decode($hotel['images'], true) ?: [];
+                } else {
+                    $hotel['images'] = [];
+                }
+            }
+            unset($hotel);
             
             sendSuccess($hotels);
             break;
@@ -87,7 +97,7 @@ try {
                 // Get created hotel
                 $getQuery = "SELECT h.id, h.name, h.email, h.address, h.phone, h.website, 
                             h.subscription, h.subscription_start_date, h.subscription_end_date, 
-                            h.subscription_status, h.status, h.created_at
+                            h.subscription_status, h.status, h.created_at, h.images
                             FROM hotels h WHERE h.id = :id";
                 $getStmt = $db->prepare($getQuery);
                 $getStmt->bindParam(':id', $hotelId);
@@ -97,6 +107,123 @@ try {
                 sendSuccess($hotel, 'Hotel created successfully');
             } else {
                 sendError('Failed to create hotel', 500);
+            }
+            break;
+            
+        case 'PUT':
+            // Update hotel
+            $data = getRequestBody();
+            
+            if (!isset($data['id'])) {
+                sendError('Hotel ID is required', 400);
+            }
+            
+            $hotelId = $data['id'];
+            
+            // Verify user is owner of this hotel
+            $checkQuery = "SELECT uh.role FROM user_hotels uh WHERE uh.user_id = :user_id AND uh.hotel_id = :hotel_id";
+            $checkStmt = $db->prepare($checkQuery);
+            $checkStmt->bindParam(':user_id', $userId);
+            $checkStmt->bindParam(':hotel_id', $hotelId);
+            $checkStmt->execute();
+            $userHotel = $checkStmt->fetch(PDO::FETCH_ASSOC);
+            
+            if (!$userHotel || $userHotel['role'] !== 'owner') {
+                sendError('You do not have permission to update this hotel', 403);
+            }
+            
+            // Build update query dynamically
+            $updateFields = [];
+            $allowedFields = ['name', 'email', 'address', 'phone', 'website', 'subscription', 'status'];
+            
+            foreach ($allowedFields as $field) {
+                if (isset($data[$field])) {
+                    $updateFields[] = "$field = :$field";
+                }
+            }
+            
+            if (empty($updateFields)) {
+                sendError('No valid fields to update', 400);
+            }
+            
+            $query = "UPDATE hotels SET " . implode(', ', $updateFields) . " WHERE id = :id";
+            $stmt = $db->prepare($query);
+            $stmt->bindParam(':id', $hotelId);
+            
+            foreach ($allowedFields as $field) {
+                if (isset($data[$field])) {
+                    $stmt->bindValue(":$field", $data[$field]);
+                }
+            }
+            
+            if ($stmt->execute()) {
+                // Get updated hotel
+                $getQuery = "SELECT h.id, h.name, h.email, h.address, h.phone, h.website, 
+                            h.subscription, h.subscription_start_date, h.subscription_end_date, 
+                            h.subscription_status, h.status, h.created_at, h.images,
+                            uh.role
+                            FROM hotels h
+                            JOIN user_hotels uh ON h.id = uh.hotel_id
+                            WHERE h.id = :id AND uh.user_id = :user_id";
+                $getStmt = $db->prepare($getQuery);
+                $getStmt->bindParam(':id', $hotelId);
+                $getStmt->bindParam(':user_id', $userId);
+                $getStmt->execute();
+                $hotel = $getStmt->fetch(PDO::FETCH_ASSOC);
+                
+                // Parse images JSON
+                if (isset($hotel['images']) && $hotel['images']) {
+                    $hotel['images'] = json_decode($hotel['images'], true) ?: [];
+                } else {
+                    $hotel['images'] = [];
+                }
+                
+                sendSuccess($hotel, 'Hotel updated successfully');
+            } else {
+                sendError('Failed to update hotel', 500);
+            }
+            break;
+            
+        case 'DELETE':
+            // Delete hotel
+            $hotelId = isset($_GET['id']) ? $_GET['id'] : null;
+            
+            if (!$hotelId) {
+                sendError('Hotel ID is required', 400);
+            }
+            
+            // Verify user is owner of this hotel
+            $checkQuery = "SELECT uh.role FROM user_hotels uh WHERE uh.user_id = :user_id AND uh.hotel_id = :hotel_id";
+            $checkStmt = $db->prepare($checkQuery);
+            $checkStmt->bindParam(':user_id', $userId);
+            $checkStmt->bindParam(':hotel_id', $hotelId);
+            $checkStmt->execute();
+            $userHotel = $checkStmt->fetch(PDO::FETCH_ASSOC);
+            
+            if (!$userHotel || $userHotel['role'] !== 'owner') {
+                sendError('You do not have permission to delete this hotel', 403);
+            }
+            
+            // Check if hotel has any bookings or rooms
+            $checkBookingsQuery = "SELECT COUNT(*) as count FROM bookings WHERE hotel_id = :hotel_id";
+            $checkBookingsStmt = $db->prepare($checkBookingsQuery);
+            $checkBookingsStmt->bindParam(':hotel_id', $hotelId);
+            $checkBookingsStmt->execute();
+            $bookingsCount = $checkBookingsStmt->fetch(PDO::FETCH_ASSOC)['count'];
+            
+            if ($bookingsCount > 0) {
+                sendError('Cannot delete hotel with existing bookings. Please delete all bookings first.', 400);
+            }
+            
+            // Delete hotel (cascade will handle user_hotels, rooms, etc. if foreign keys are set up)
+            $deleteQuery = "DELETE FROM hotels WHERE id = :id";
+            $deleteStmt = $db->prepare($deleteQuery);
+            $deleteStmt->bindParam(':id', $hotelId);
+            
+            if ($deleteStmt->execute()) {
+                sendSuccess(null, 'Hotel deleted successfully');
+            } else {
+                sendError('Failed to delete hotel', 500);
             }
             break;
             

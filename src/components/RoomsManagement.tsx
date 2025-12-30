@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Hotel, Plus, Edit, Trash2, CheckCircle, XCircle, Wrench, AlertCircle, ArrowRight } from 'lucide-react';
+import { Hotel, Plus, Edit, Trash2, CheckCircle, XCircle, Wrench, AlertCircle, ArrowRight, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import './Management.css';
@@ -12,6 +12,7 @@ interface Room {
   price_per_night: number;
   amenities?: string;
   description?: string;
+  images?: string[];
 }
 
 export default function RoomsManagement() {
@@ -29,6 +30,9 @@ export default function RoomsManagement() {
     description: '',
   });
   const [error, setError] = useState('');
+  const [selectedImages, setSelectedImages] = useState<File[]>([]);
+  const [imagePreviews, setImagePreviews] = useState<string[]>([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
 
   useEffect(() => {
     loadRooms();
@@ -90,6 +94,21 @@ export default function RoomsManagement() {
         });
 
         if (response.success) {
+          const roomId = response.data.id;
+          
+          // Upload images if any were selected
+          if (selectedImages.length > 0) {
+            try {
+              setUploadingImages(true);
+              await api.uploadRoomImages(parseInt(roomId), selectedImages);
+            } catch (uploadError: any) {
+              console.error('Failed to upload images:', uploadError);
+              // Don't block room creation if image upload fails
+            } finally {
+              setUploadingImages(false);
+            }
+          }
+          
           setShowModal(false);
           resetForm();
           loadRooms();
@@ -97,6 +116,7 @@ export default function RoomsManagement() {
       }
     } catch (error: any) {
       setError(error.message || 'Failed to save room');
+      setUploadingImages(false);
     }
   };
 
@@ -125,6 +145,50 @@ export default function RoomsManagement() {
     });
     setEditingRoom(null);
     setError('');
+    setSelectedImages([]);
+    setImagePreviews([]);
+  };
+
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    
+    // Limit to 3 images total
+    const totalImages = selectedImages.length + files.length;
+    if (totalImages > 3) {
+      setError('Maximum 3 images allowed');
+      return;
+    }
+    
+    // Validate file types and sizes
+    const validFiles: File[] = [];
+    files.forEach(file => {
+      if (!file.type.startsWith('image/')) {
+        setError(`${file.name} is not a valid image file`);
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setError(`${file.name} exceeds 5MB limit`);
+        return;
+      }
+      validFiles.push(file);
+    });
+    
+    setSelectedImages([...selectedImages, ...validFiles]);
+    setError('');
+    
+    // Create previews
+    validFiles.forEach(file => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setImagePreviews(prev => [...prev, reader.result as string]);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const removeImage = (index: number) => {
+    setSelectedImages(prev => prev.filter((_, i) => i !== index));
+    setImagePreviews(prev => prev.filter((_, i) => i !== index));
   };
 
   const openEditModal = (room: Room) => {
@@ -137,6 +201,8 @@ export default function RoomsManagement() {
       amenities: room.amenities || '',
       description: room.description || '',
     });
+    setSelectedImages([]);
+    setImagePreviews([]);
     setShowModal(true);
   };
 
@@ -234,6 +300,15 @@ export default function RoomsManagement() {
         <div className="rooms-grid">
           {rooms.map((room) => (
             <div key={room.id} className="room-card">
+              {room.images && room.images.length > 0 && (
+                <div className="room-image-preview">
+                  <img 
+                    src={`/api/rooms/images.php?path=${encodeURIComponent(room.images[0])}`} 
+                    alt={`Room ${room.room_number}`}
+                    loading="lazy"
+                  />
+                </div>
+              )}
               <div className="room-header">
                 <div>
                   <h3>Room {room.room_number}</h3>
@@ -378,12 +453,52 @@ export default function RoomsManagement() {
                 />
               </div>
 
+              {!editingRoom && (
+                <div className="form-group">
+                  <label>Room Images (up to 3 images, optional)</label>
+                  <div className="image-upload-container">
+                    <input
+                      type="file"
+                      id="room-images"
+                      accept="image/*"
+                      multiple
+                      onChange={handleImageSelect}
+                      style={{ display: 'none' }}
+                    />
+                    <label htmlFor="room-images" className="image-upload-button">
+                      <Plus size={20} />
+                      <span>Select Images</span>
+                    </label>
+                    <small style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', marginTop: '0.5rem', display: 'block' }}>
+                      {selectedImages.length}/3 images selected. Max 5MB per image.
+                    </small>
+                    
+                    {imagePreviews.length > 0 && (
+                      <div className="image-preview-grid">
+                        {imagePreviews.map((preview, index) => (
+                          <div key={index} className="image-preview-item">
+                            <img src={preview} alt={`Preview ${index + 1}`} />
+                            <button
+                              type="button"
+                              className="remove-image-btn"
+                              onClick={() => removeImage(index)}
+                            >
+                              <X size={16} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="form-actions">
                 <button type="button" className="btn-secondary" onClick={() => { setShowModal(false); resetForm(); }}>
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary">
-                  {editingRoom ? 'Update' : 'Create'} Room
+                <button type="submit" className="btn-primary" disabled={uploadingImages}>
+                  {uploadingImages ? 'Uploading Images...' : (editingRoom ? 'Update' : 'Create') + ' Room'}
                 </button>
               </div>
             </form>

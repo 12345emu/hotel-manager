@@ -5,7 +5,7 @@ import {
   Calendar, Hotel, Clock, 
   ArrowUpRight, Search, Bell, Grid3x3,
   Home, CreditCard, FileText, X, Users, BookOpen, DollarSign,
-  Bed, CheckCircle, ArrowDownRight, LogIn, LogOut, Trash2, Plus
+  Bed, CheckCircle, ArrowDownRight, LogIn, LogOut, Trash2, Plus, Building2, UserCircle
 } from 'lucide-react';
 import { api } from '../services/api';
 import ThemeToggle from '../components/ThemeToggle';
@@ -23,13 +23,15 @@ import CashieringManagement from '../components/CashieringManagement';
 import MiscellaneousManagement from '../components/MiscellaneousManagement';
 import EndOfDayManagement from '../components/EndOfDayManagement';
 import UsersManagement from '../components/UsersManagement';
+import HotelsManagement from '../components/HotelsManagement';
+import ProfileManagement from '../components/ProfileManagement';
 import './Dashboard.css';
 
 export default function Dashboard() {
   const { hotel, logout } = useAuth();
   const navigate = useNavigate();
   const { alerts, success, error, removeAlert } = useAlert();
-  const [activeTab, setActiveTab] = useState<'overview' | 'rooms' | 'bookings' | 'reservations' | 'clients' | 'housekeeping' | 'cashiering' | 'miscellaneous' | 'eod' | 'users'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'rooms' | 'bookings' | 'reservations' | 'clients' | 'housekeeping' | 'cashiering' | 'miscellaneous' | 'eod' | 'users' | 'hotels' | 'profile'>('overview');
   const [reservationFilter, setReservationFilter] = useState<'today' | 'tomorrow'>('today');
   const [reservationTab, setReservationTab] = useState<'arrivals' | 'departures' | 'stayovers' | 'inhouse' | 'pending'>('arrivals');
   const [activityFilter, setActivityFilter] = useState<'today' | 'tomorrow'>('today');
@@ -118,6 +120,39 @@ export default function Dashboard() {
     status: 'pending' as 'pending' | 'confirmed',
     payment_status: 'pending' as 'pending' | 'paid',
   });
+
+  // Reload all data when hotel changes
+  useEffect(() => {
+    if (hotel?.id) {
+      // Reset stats when hotel changes to prevent showing old data
+      setStats({
+        totalRooms: 0,
+        occupiedRooms: 0,
+        availableRooms: 0,
+        totalBookings: 0,
+        todayCheckIns: 0,
+        todayCheckOuts: 0,
+        revenue: 0,
+        occupancyRate: 0,
+        revenueChange: 0,
+        bookingsChange: 0,
+        newCustomers: 0,
+        totalCustomers: 0,
+        customersChange: 0,
+        guestSummary: [],
+        revenueSummary: []
+      });
+      setReservations([]);
+      setActivities([]);
+      
+      // Reload data for the new hotel
+      if (activeTab === 'overview') {
+        loadDashboardStats(statsPeriod);
+        loadReservations();
+        loadActivities();
+      }
+    }
+  }, [hotel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (activeTab === 'overview') {
@@ -450,7 +485,15 @@ export default function Dashboard() {
     { id: 'cashiering', label: 'Cashiering', icon: CreditCard, active: activeTab === 'cashiering', action: () => setActiveTab('cashiering') },
     { id: 'miscellaneous', label: 'Miscellaneous', icon: FileText, active: activeTab === 'miscellaneous', action: () => setActiveTab('miscellaneous') },
     { id: 'eod', label: 'End of the day', icon: Clock, active: activeTab === 'eod', action: () => setActiveTab('eod') },
-    { id: 'users', label: 'Staff Management', icon: Users, active: activeTab === 'users', action: () => setActiveTab('users') },
+    { id: 'profile', label: 'Profile', icon: UserCircle, active: activeTab === 'profile', action: () => setActiveTab('profile') },
+    // Conditionally render Staff Management
+    ...(hotel?.role === 'owner' || hotel?.role === 'manager'
+        ? [{ id: 'users', label: 'Staff Management', icon: Users, active: activeTab === 'users', action: () => setActiveTab('users') }]
+        : []),
+    // Conditionally render Hotels Management (only for owners)
+    ...(hotel?.role === 'owner'
+        ? [{ id: 'hotels', label: 'Hotels', icon: Building2, active: activeTab === 'hotels', action: () => setActiveTab('hotels') }]
+        : []),
   ];
 
   // Format revenue properly
@@ -1180,17 +1223,6 @@ export default function Dashboard() {
         {/* Other Views */}
         {activeTab === 'rooms' && (
           <div className="content-wrapper" style={{ padding: '2rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h2 style={{ margin: 0 }}>Rooms Management</h2>
-              <button 
-                className="btn-primary"
-                onClick={() => setShowRoomModal(true)}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                <Plus size={18} />
-                Add Room
-              </button>
-            </div>
             <RoomsManagement />
           </div>
         )}
@@ -1240,6 +1272,17 @@ export default function Dashboard() {
         {activeTab === 'users' && (
           <div className="content-wrapper">
             <UsersManagement />
+          </div>
+        )}
+
+        {activeTab === 'hotels' && (
+          <div className="content-wrapper">
+            <HotelsManagement />
+          </div>
+        )}
+        {activeTab === 'profile' && (
+          <div className="content-wrapper">
+            <ProfileManagement />
           </div>
         )}
       </main>
@@ -1399,88 +1442,90 @@ export default function Dashboard() {
       {showRoomModal && (
         <div className="modal-overlay" onClick={() => setShowRoomModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>Add New Room</h3>
-              <button 
-                className="modal-close" 
-                onClick={() => setShowRoomModal(false)}
-                aria-label="Close modal"
-              >
-                ×
-              </button>
-            </div>
-            <form onSubmit={handleCreateRoom} className="reservation-form">
-              <div className="form-group">
-                <label>Room Number *</label>
-                <input
-                  type="text"
-                  value={roomFormData.room_number}
-                  onChange={(e) => setRoomFormData({ ...roomFormData, room_number: e.target.value })}
-                  required
-                  placeholder="e.g., 101"
-                />
+            <h3>Add New Room</h3>
+            <form className="room-form" onSubmit={handleCreateRoom}>
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Room Number *</label>
+                  <input 
+                    type="text" 
+                    value={roomFormData.room_number}
+                    onChange={(e) => setRoomFormData({ ...roomFormData, room_number: e.target.value })}
+                    placeholder="101" 
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Room Type *</label>
+                  <select 
+                    value={roomFormData.room_type}
+                    onChange={(e) => setRoomFormData({ ...roomFormData, room_type: e.target.value })}
+                    required
+                    title="Select room type"
+                  >
+                    <option value="">Select Type</option>
+                    <option value="Standard">Standard</option>
+                    <option value="Deluxe">Deluxe</option>
+                    <option value="Suite">Suite</option>
+                    <option value="Executive">Executive</option>
+                    <option value="Presidential">Presidential</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Price per Night *</label>
+                  <input 
+                    type="number" 
+                    value={roomFormData.price_per_night}
+                    onChange={(e) => setRoomFormData({ ...roomFormData, price_per_night: e.target.value })}
+                    placeholder="99" 
+                    min="0"
+                    step="0.01"
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Status *</label>
+                  <select 
+                    value={roomFormData.status}
+                    onChange={(e) => setRoomFormData({ ...roomFormData, status: e.target.value as any })}
+                    required
+                    title="Select room status"
+                  >
+                    <option value="available">Available</option>
+                    <option value="occupied">Occupied</option>
+                    <option value="maintenance">Maintenance</option>
+                    <option value="cleaning">Cleaning</option>
+                  </select>
+                </div>
               </div>
 
               <div className="form-group">
-                <label>Room Type *</label>
-                <input
-                  type="text"
-                  value={roomFormData.room_type}
-                  onChange={(e) => setRoomFormData({ ...roomFormData, room_type: e.target.value })}
-                  required
-                  placeholder="e.g., Standard, Deluxe, Suite"
-                />
-              </div>
-
-              <div className="form-group">
-                <label>Price Per Night *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={roomFormData.price_per_night}
-                  onChange={(e) => setRoomFormData({ ...roomFormData, price_per_night: e.target.value })}
-                  required
-                  placeholder="0.00"
-                />
-              </div>
-
-              <div className="form-group">
-                <label>Status *</label>
-                <CustomSelect
-                  value={roomFormData.status}
-                  onChange={(value) => setRoomFormData({ ...roomFormData, status: value as any })}
-                  options={[
-                    { value: 'available', label: 'Available' },
-                    { value: 'occupied', label: 'Occupied' },
-                    { value: 'maintenance', label: 'Maintenance' },
-                    { value: 'cleaning', label: 'Cleaning' },
-                  ]}
-                  placeholder="Select Status"
-                />
-              </div>
-
-              <div className="form-group">
-                <label>Amenities</label>
-                <input
-                  type="text"
+                <label>Amenities (comma-separated)</label>
+                <input 
+                  type="text" 
                   value={roomFormData.amenities}
                   onChange={(e) => setRoomFormData({ ...roomFormData, amenities: e.target.value })}
-                  placeholder="e.g., WiFi, TV, AC, Mini Bar"
+                  placeholder="WiFi, TV, AC, Mini Bar"
                 />
+                <small style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem' }}>
+                  Separate amenities with commas
+                </small>
               </div>
 
               <div className="form-group">
                 <label>Description</label>
-                <textarea
+                <textarea 
                   value={roomFormData.description}
                   onChange={(e) => setRoomFormData({ ...roomFormData, description: e.target.value })}
-                  placeholder="Room description..."
                   rows={3}
+                  placeholder="Room description..."
                 />
               </div>
 
-              <div className="modal-actions">
+              <div className="form-actions">
                 <button type="button" className="btn-secondary" onClick={() => setShowRoomModal(false)}>
                   Cancel
                 </button>
